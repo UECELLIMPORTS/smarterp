@@ -2,6 +2,7 @@
 
 import { after } from 'next/server'
 import { requireAuth } from '@/lib/supabase/server'
+import { createAdminClient } from '@/lib/supabase/admin'
 import { getTenantId } from '@/lib/tenant'
 import { revalidatePath } from 'next/cache'
 import { resolveActiveStoreId } from '@/lib/active-store'
@@ -608,12 +609,16 @@ export async function createManualSale(input: ManualSaleInput): Promise<void> {
   after(async () => {
     if (!input.customerId) return
 
+    // Service client: o client da sessão dentro do after() não é confiável (21/11/2026).
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const sbAny = supabase as any
+    const sbAny = createAdminClient() as any
     const [custResult, capiResult] = await Promise.all([
       sbAny.from('customers').select('email, whatsapp, origin').eq('id', input.customerId).eq('tenant_id', tenantId).maybeSingle(),
       sbAny.from('meta_ads_credentials').select('capi_dataset_id, capi_token').eq('tenant_id', tenantId).maybeSingle(),
     ])
+    if (custResult.error || capiResult.error) {
+      console.error('[financeiro][CAPI] leitura falhou:', custResult.error?.message, capiResult.error?.message)
+    }
 
     const cust      = custResult.data
     const capiCreds = capiResult.data

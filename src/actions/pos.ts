@@ -2,6 +2,7 @@
 
 import { after } from 'next/server'
 import { requireAuth } from '@/lib/supabase/server'
+import { createAdminClient } from '@/lib/supabase/admin'
 import { getTenantId } from '@/lib/tenant'
 import { tryAutoEmitNfceForSale } from '@/lib/fiscal-emit-core'
 import { scheduleWhatsAppMessage } from '@/lib/whatsapp-scheduler'
@@ -538,8 +539,10 @@ export async function createSale(input: CreateSaleInput): Promise<{ id: string }
   after(async () => {
     if (!input.customerId) return
 
+    // Service client: o client da sessão dentro do after() não é confiável
+    // (pixel ficou 28+ dias sem receber Purchase — diagnóstico 21/11/2026).
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const sb = supabase as any
+    const sb = createAdminClient() as any
     const [custResult, capiResult] = await Promise.all([
       sb.from('customers')
         .select('email, whatsapp, origin')
@@ -552,6 +555,9 @@ export async function createSale(input: CreateSaleInput): Promise<{ id: string }
         .maybeSingle(),
     ])
 
+    if (custResult.error || capiResult.error) {
+      console.error('[pos][CAPI] leitura falhou:', custResult.error?.message, capiResult.error?.message)
+    }
     const cust      = custResult.data
     const capiCreds = capiResult.data
 

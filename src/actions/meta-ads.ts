@@ -1258,7 +1258,7 @@ export async function sendPurchaseConversion(input: PurchaseEventInput): Promise
     }
   }
 
-  if (!datasetId || !token) return // silencioso — CAPI não configurado
+  if (!datasetId || !token) { console.error('[CAPI] sem dataset/token — evento não enviado'); return }
 
   const userData: Record<string, string[]> = {}
   if (input.email) userData.em = [sha256(input.email)]
@@ -1282,7 +1282,7 @@ export async function sendPurchaseConversion(input: PurchaseEventInput): Promise
   }
 
   try {
-    await fetch(
+    const res = await fetch(
       `${META_BASE}/${datasetId}/events?access_token=${token}`,
       {
         method:  'POST',
@@ -1290,7 +1290,11 @@ export async function sendPurchaseConversion(input: PurchaseEventInput): Promise
         body:    JSON.stringify(payload),
       },
     )
-  } catch {
-    // Silencioso — falha no CAPI não pode travar a venda
+    if (!res.ok) {
+      console.error('[CAPI] Meta recusou o evento:', res.status, (await res.text()).slice(0, 300))
+    }
+  } catch (err) {
+    // Falha no CAPI não pode travar a venda — só registra no log
+    console.error('[CAPI] erro de rede:', err instanceof Error ? err.message : err)
   }
 }
