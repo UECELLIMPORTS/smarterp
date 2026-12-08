@@ -139,7 +139,7 @@ export async function loadPaymentReport(
   const [osRes, salesRes] = await Promise.all([
     wantOs
       ? fetchAll(() => sb.from('service_orders')
-          .select('total_price_cents, payment_method, payment_installments, received_at, status, is_return')
+          .select('*')   // '*' para não quebrar antes da migration 039 (payment_details)
           .eq('tenant_id', tenantId)
           .gte('received_at', start.toISOString())
           .lte('received_at', end.toISOString())
@@ -161,7 +161,22 @@ export async function loadPaymentReport(
   for (const o of osRes.rows) {
     const cents = o.total_price_cents ?? 0
     if (cents <= 0 || o.is_return) continue
-    entries.push({ src: 'os', key: osKey(o.payment_method), cents, at: o.received_at, installments: o.payment_installments ?? null })
+    // OS com pagamento misto: payment_details = { pix, cash, card, transfer, card_type, installments }
+    if (o.payment_method === 'mixed' && o.payment_details && typeof o.payment_details === 'object') {
+      const d = o.payment_details as Record<string, unknown>
+      const cardKey: PayKey = d.card_type === 'debit' ? 'debit' : 'credit'
+      const parts = (['cash', 'pix', 'card', 'transfer'] as const)
+        .map(k => [k, typeof d[k] === 'number' ? (d[k] as number) : 0] as const)
+        .filter(([, v]) => v > 0)
+      if (parts.length) {
+        for (const [k, v] of parts) {
+          entries.push({ src: 'os', key: k === 'card' ? cardKey : saleKey(k), cents: v, at: o.received_at,
+            installments: k === 'card' && cardKey === 'credit' && typeof d.installments === 'number' ? d.installments : null })
+        }
+        continue
+      }
+    }
+    entries.push({ src: 'os', key: o.payment_method === 'mixed' ? 'mixed' : osKey(o.payment_method), cents, at: o.received_at, installments: o.payment_installments ?? null })
   }
 
   // PDV: payment_details = { card_type: 'credit'|'debit', installments } no cartão;
