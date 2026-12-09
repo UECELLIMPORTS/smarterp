@@ -404,6 +404,13 @@ export async function createSale(input: CreateSaleInput): Promise<{ id: string }
   const { supabase, user } = await requireAuth()
   const tenantId = getTenantId(user)
 
+  // Cartão de crédito exige parcelas (define a taxa da maquininha)
+  const pd = input.paymentDetails
+  const hasCard = input.paymentMethod === 'card' || (input.paymentMethod === 'mixed' && Number(pd?.card ?? 0) > 0)
+  if (hasCard && pd?.card_type === 'credit' && !(Number(pd?.installments) >= 1)) {
+    throw new Error('Cartão de crédito: informe em quantas parcelas o cliente pagou.')
+  }
+
   // Gate Free: 50 vendas/mês. Pago/trial: ilimitado.
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const quota = await checkSalesQuota(supabase as any, tenantId!)

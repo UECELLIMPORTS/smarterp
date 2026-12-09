@@ -1,5 +1,6 @@
 'use server'
 
+import { syncOrderCardFee } from '@/lib/order-card-fee'
 import { after } from 'next/server'
 import { requireAuth } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
@@ -195,17 +196,26 @@ export async function reactivateSale(saleId: string): Promise<void> {
 
 // ── Update CheckSmart OS payment method ──────────────────────────────────────
 
-export async function updateServiceOrderPayment(orderId: string, paymentMethod: string): Promise<void> {
+export async function updateServiceOrderPayment(orderId: string, paymentMethod: string, installments?: number | null): Promise<void> {
   const { supabase, user } = await requireAuth()
   const tenantId = getTenantId(user)
 
+  if (paymentMethod === 'credit_card' && !(installments && installments >= 1)) {
+    throw new Error('Cartão de crédito: informe em quantas parcelas o cliente pagou.')
+  }
+
   const { error } = await supabase
     .from('service_orders')
-    .update({ payment_method: paymentMethod, updated_at: new Date().toISOString() })
+    .update({
+      payment_method: paymentMethod,
+      payment_installments: paymentMethod === 'credit_card' ? Math.min(24, Math.floor(installments!)) : null,
+      updated_at: new Date().toISOString(),
+    })
     .eq('id', orderId)
     .eq('tenant_id', tenantId)
 
   if (error) throw new Error(error.message)
+  await syncOrderCardFee(supabase, tenantId, orderId)
   revalidatePath('/financeiro')
 }
 
@@ -248,7 +258,14 @@ export async function updateServiceOrder(orderId: string, input: EditServiceOrde
   if (input.service_price_cents  !== undefined) patch.service_price_cents  = Math.max(0, Math.round(input.service_price_cents))
   if (input.discount_cents       !== undefined) patch.discount_cents       = Math.max(0, Math.round(input.discount_cents))
   if (input.payment_method       !== undefined) patch.payment_method       = input.payment_method
-  if (input.payment_installments !== undefined) patch.payment_installments = input.payment_installments
+  if (input.payment_method === 'credit_card' && !(input.payment_installments && input.payment_installments >= 1)) {
+    throw new Error('Cartão de crédito: informe em quantas parcelas o cliente pagou.')
+  }
+  if (input.payment_method !== undefined && input.payment_method !== 'credit_card' && input.payment_method !== 'mixed') {
+    patch.payment_installments = null
+  } else if (input.payment_installments !== undefined) {
+    patch.payment_installments = input.payment_installments
+  }
   if (input.paid_at              !== undefined) patch.paid_at              = input.paid_at
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -260,6 +277,7 @@ export async function updateServiceOrder(orderId: string, input: EditServiceOrde
     .eq('tenant_id', tenantId)
 
   if (error) throw new Error(error.message)
+  await syncOrderCardFee(supabase, tenantId, orderId)
   revalidatePath('/financeiro')
   revalidatePath('/analytics/canais')
   revalidatePath('/erp-clientes')

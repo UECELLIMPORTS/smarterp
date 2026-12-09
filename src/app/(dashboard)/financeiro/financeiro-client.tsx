@@ -266,7 +266,7 @@ export function FinanceiroClient({ initialRows, stores = [], activeStoreId = nul
   const [eosServicePrice, setEosServicePrice]     = useState('')
   const [eosDiscount, setEosDiscount]             = useState('')
   const [eosPayMethod, setEosPayMethod]           = useState('')
-  const [eosInstallments, setEosInstallments]     = useState('1')
+  const [eosInstallments, setEosInstallments]     = useState('')
   const [eosParts, setEosParts]                   = useState<OrderPartView[]>([])
   const [eosLoadingParts, setEosLoadingParts]     = useState(false)
   const [eosSaving, startEosSave]                 = useTransition()
@@ -287,7 +287,7 @@ export function FinanceiroClient({ initialRows, stores = [], activeStoreId = nul
     setEosServicePrice('')
     setEosDiscount(((row.discount ?? 0) / 100).toFixed(2).replace('.', ','))
     setEosPayMethod(row.payment ?? '')
-    setEosInstallments('1')
+    setEosInstallments('')
     // Carrega peças (read-only)
     setEosParts([])
     setEosLoadingParts(true)
@@ -312,6 +312,11 @@ export function FinanceiroClient({ initialRows, stores = [], activeStoreId = nul
       return
     }
 
+    if (eosPayMethod === 'credit_card' && !parseInt(eosInstallments)) {
+      toast.error('Cartão de crédito: escolha em quantas parcelas o cliente pagou.')
+      return
+    }
+
     startEosSave(async () => {
       try {
         await updateServiceOrder(row.rawId, {
@@ -320,7 +325,7 @@ export function FinanceiroClient({ initialRows, stores = [], activeStoreId = nul
           service_price_cents: eosServicePrice ? parseCents(eosServicePrice) : undefined,
           discount_cents:      parseCents(eosDiscount),
           payment_method:      eosPayMethod || null,
-          payment_installments: Math.max(1, parseInt(eosInstallments) || 1),
+          payment_installments: eosPayMethod === 'credit_card' ? parseInt(eosInstallments) || null : undefined,
         })
         toast.success('OS atualizada.')
         setEosRow(null)
@@ -507,6 +512,7 @@ export function FinanceiroClient({ initialRows, stores = [], activeStoreId = nul
   // Modal editar pagamento OS
   const [editPayRow, setEditPayRow]     = useState<FinanceiroRow | null>(null)
   const [editPayVal, setEditPayVal]     = useState('')
+  const [editPayInst, setEditPayInst]   = useState('')
   const [savingPay, startSavePay]       = useTransition()
 
   // Modal enviar comprovante por EMAIL
@@ -821,10 +827,14 @@ export function FinanceiroClient({ initialRows, stores = [], activeStoreId = nul
   // ── Edit OS payment ───────────────────────────────────────────────────────
   function doEditPay() {
     if (!editPayRow || !editPayVal) return
+    if (editPayVal === 'credit_card' && !parseInt(editPayInst)) {
+      toast.error('Cartão de crédito: escolha em quantas parcelas o cliente pagou.')
+      return
+    }
     const row = editPayRow; setEditPayRow(null)
     startSavePay(async () => {
       try {
-        await updateServiceOrderPayment(row.rawId, editPayVal)
+        await updateServiceOrderPayment(row.rawId, editPayVal, editPayVal === 'credit_card' ? parseInt(editPayInst) || null : null)
         setRows(rs => rs.map(r => r.id === row.id ? { ...r, payment: editPayVal } : r))
         toast.success('Pagamento atualizado.')
       } catch (e) { toast.error(e instanceof Error ? e.message : 'Erro ao atualizar pagamento.') }
@@ -1709,7 +1719,7 @@ export function FinanceiroClient({ initialRows, stores = [], activeStoreId = nul
                             icon={<CreditCard className="h-5 w-5 shrink-0 pointer-events-none" style={{ color: '#F59E0B' }} />}
                             label="Editar pagamento"
                             accentColor="#F59E0B"
-                            onClick={() => { setOpenMenu(null); setEditPayVal(row.payment ?? ''); setEditPayRow(row) }}
+                            onClick={() => { setOpenMenu(null); setEditPayVal(row.payment ?? ''); setEditPayInst(''); setEditPayRow(row) }}
                           />
                         )}
                         {/* Editar OS — CheckSmart (não-cancelada) */}
@@ -1906,11 +1916,19 @@ export function FinanceiroClient({ initialRows, stores = [], activeStoreId = nul
                 </button>
               ))}
             </div>
+            {editPayVal === 'credit_card' && (
+              <select value={editPayInst} onChange={e => setEditPayInst(e.target.value)}
+                className="w-full rounded-lg border px-3 py-2 text-sm text-text outline-none"
+                style={{ ...INP_S, ...(editPayInst ? {} : { borderColor: '#EF4444' }) }}>
+                <option value="" disabled>Parcelas (obrigatório)…</option>
+                {Array.from({ length: 12 }, (_, i) => i + 1).map(n => <option key={n} value={n}>{n}x</option>)}
+              </select>
+            )}
             <div className="flex gap-3">
               <button onClick={() => setEditPayRow(null)} className="flex-1 rounded-lg border py-2 text-sm text-muted" style={INP_S}>
                 Cancelar
               </button>
-              <button onClick={doEditPay} disabled={savingPay || !editPayVal}
+              <button onClick={doEditPay} disabled={savingPay || !editPayVal || (editPayVal === 'credit_card' && !editPayInst)}
                 className="flex flex-1 items-center justify-center gap-2 rounded-lg py-2 text-sm font-semibold text-black disabled:opacity-50"
                 style={{ background: '#F59E0B' }}>
                 {savingPay && <Loader2 className="h-4 w-4 animate-spin" />} Salvar
@@ -2845,6 +2863,13 @@ export function FinanceiroClient({ initialRows, stores = [], activeStoreId = nul
                     <option value="transfer">Transferência</option>
                     <option value="pending">A receber</option>
                   </select>
+                  {eosPayMethod === 'credit_card' && (
+                    <select value={eosInstallments} onChange={e => setEosInstallments(e.target.value)}
+                      className={`${INP} mt-2`} style={{ ...INP_S, ...(eosInstallments ? {} : { borderColor: '#EF4444' }) }}>
+                      <option value="" disabled>Parcelas (obrigatório)…</option>
+                      {Array.from({ length: 12 }, (_, i) => i + 1).map(n => <option key={n} value={n}>{n}x</option>)}
+                    </select>
+                  )}
                 </div>
               </div>
 

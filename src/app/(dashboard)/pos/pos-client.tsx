@@ -114,7 +114,7 @@ export function PosClient({ consumidorFinal, stockControlMode }: { consumidorFin
   const [method, setMethod] = useState<PaymentMethod>('pix')
   // Cartão: débito ou crédito + parcelas (vai em payment_details.card_type / installments)
   const [cardType, setCardType]         = useState<'credit' | 'debit' | null>(null)
-  const [cardInstallments, setCardInst] = useState(1)
+  const [cardInstallments, setCardInst] = useState(0)   // 0 = ainda não escolheu (obrigatório no crédito)
   const [cardFees, setCardFees]         = useState<CardFees | null>(null)
   const [cardBrand, setCardBrand]       = useState<CardBrand>('visa_master')
   const [cardSurchargeOn, setCardSurchargeOn] = useState(true)
@@ -178,10 +178,11 @@ export function PosClient({ consumidorFinal, stockControlMode }: { consumidorFin
   const subtotal = cart.reduce((s, i) => s + i.unitPriceCents * i.quantity, 0)
   const baseTotal = Math.max(0, subtotal + parseCents(shipping) - parseCents(discount))   // preço PIX
   const cardMaxInst = maxInstallmentsFor(cardFees, cardBrand)
-  const cardInstEff = Math.min(cardInstallments, cardMaxInst)
+  const cardInstEff = cardInstallments > 0 ? Math.min(cardInstallments, cardMaxInst) : 0
+  const cardInstCalc = cardInstEff || 1   // só pra preview de preço/taxa enquanto não escolhe
   // Acréscimo do cartão (tabela da loja) — só no pagamento 100% cartão
   const cardSurcharge = method === 'card' && cardType && cardSurchargeOn
-    ? cardPrice(baseTotal, cardFees, cardType, cardType === 'credit' ? cardInstEff : 1) - baseTotal
+    ? cardPrice(baseTotal, cardFees, cardType, cardType === 'credit' ? cardInstCalc : 1) - baseTotal
     : 0
   const total    = baseTotal + cardSurcharge
 
@@ -416,6 +417,10 @@ export function PosClient({ consumidorFinal, stockControlMode }: { consumidorFin
       toast.error('Escolha se o cartão é Débito ou Crédito')
       return
     }
+    if ((method === 'card' || (method === 'mixed' && parseCents(mxCard) > 0)) && cardType === 'credit' && !cardInstEff) {
+      toast.error('Cartão de crédito: escolha em quantas parcelas o cliente pagou.')
+      return
+    }
     if (method === 'mixed') {
       const sum = parseCents(mxCash) + parseCents(mxPix) + parseCents(mxCard)
       if (Math.abs(sum - total) > 1) {
@@ -483,7 +488,7 @@ export function PosClient({ consumidorFinal, stockControlMode }: { consumidorFin
       toast.success('Venda finalizada com sucesso!')
       setCart([]); setShipping(''); setDiscount('')
       setMethod('pix'); setPixKind('convencional'); setMxCash(''); setMxPix(''); setMxCard('')
-      setCardType(null); setCardInst(1); setCardBrand('visa_master'); setCardSurchargeOn(true)
+      setCardType(null); setCardInst(0); setCardBrand('visa_master'); setCardSurchargeOn(true)
       setSaleChannel(''); setDeliveryType('')
       setConsumerOrigin('passou_na_porta')
       setCouponInput(''); setCouponApplied(null)
@@ -1106,7 +1111,7 @@ export function PosClient({ consumidorFinal, stockControlMode }: { consumidorFin
               <div className="flex items-center justify-between text-sm">
                 <label className="flex items-center gap-1.5 text-muted">
                   <input type="checkbox" checked={cardSurchargeOn} onChange={e => setCardSurchargeOn(e.target.checked)} />
-                  Acréscimo cartão{cardType === 'credit' ? ` (${cardInstEff}x)` : ''}
+                  Acréscimo cartão{cardType === 'credit' && cardInstEff ? ` (${cardInstEff}x)` : ''}
                 </label>
                 <span className="font-medium" style={{ color: '#F59E0B' }}>{cardSurchargeOn ? `+ ${BRL(cardSurcharge)}` : 'sem acréscimo'}</span>
               </div>
@@ -1232,9 +1237,10 @@ export function PosClient({ consumidorFinal, stockControlMode }: { consumidorFin
                 </div>
                 {cardType && <CardBrandPicker fees={cardFees} brand={cardBrand} onChange={setCardBrand} />}
                 {cardType === 'credit' && (
-                  <select value={cardInstEff} onChange={e => setCardInst(Number(e.target.value))}
+                  <select value={cardInstEff || ''} onChange={e => setCardInst(Number(e.target.value))}
                     className="w-full rounded-lg border px-2.5 py-1.5 text-sm text-text outline-none"
-                    style={inputStyle}>
+                    style={{ ...inputStyle, ...(cardInstEff ? {} : { borderColor: '#EF4444' }) }}>
+                    <option value="" disabled>Parcelas (obrigatório)…</option>
                     {Array.from({ length: cardMaxInst }, (_, i) => i + 1).map(n => {
                       const price = method === 'mixed'
                         ? parseCents(mxCard)
@@ -1244,7 +1250,7 @@ export function PosClient({ consumidorFinal, stockControlMode }: { consumidorFin
                   </select>
                 )}
                 {cardType
-                  ? <CardFeeHint fees={cardFees} kind={cardType} installments={cardType === 'credit' ? cardInstEff : 1}
+                  ? <CardFeeHint fees={cardFees} kind={cardType} installments={cardType === 'credit' ? cardInstCalc : 1}
                       baseCents={method === 'mixed' ? parseCents(mxCard) : baseTotal}
                       chargedCents={method === 'mixed' ? parseCents(mxCard) : total} />
                   : <p className="text-[11px]" style={{ color: '#F59E0B' }}>Escolha Débito ou Crédito</p>}
