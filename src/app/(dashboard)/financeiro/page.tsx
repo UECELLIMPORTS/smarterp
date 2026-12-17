@@ -43,19 +43,22 @@ export default async function FinanceiroPage({
 
   if (activeStoreId) salesQuery = salesQuery.eq('store_id', activeStoreId)
 
-  const [salesRes, ordersRes] = await Promise.all([
+  const ordersQuery = () => supabase
+    .from('service_orders')
+    .select(`
+      id, customer_id, total_price_cents, service_price_cents, parts_sale_cents,
+      parts_cost_cents, discount_cents, status, payment_method, received_at, delivered_at,
+      sale_channel, delivery_type, meta_campaign_id, meta_campaign_name,
+      customers ( full_name, cpf_cnpj, created_at, origin )
+    `)
+    .eq('tenant_id', tenantId)
+
+  const [salesRes, deliveredRes, openRes] = await Promise.all([
     salesQuery,
-    supabase
-      .from('service_orders')
-      .select(`
-        id, customer_id, total_price_cents, service_price_cents, parts_sale_cents,
-        parts_cost_cents, discount_cents, status, payment_method, received_at, delivered_at,
-        sale_channel, delivery_type, meta_campaign_id, meta_campaign_name,
-        customers ( full_name, cpf_cnpj, created_at, origin )
-      `)
-      .eq('tenant_id', tenantId)
-      .order('received_at', { ascending: false })
-      .limit(300),
+    // Entregues pela data de ENTREGA e o resto pela abertura: uma OS antiga
+    // entregue hoje precisa aparecer hoje.
+    ordersQuery().eq('status', 'delivered').order('delivered_at', { ascending: false }).limit(300),
+    ordersQuery().neq('status', 'delivered').order('received_at', { ascending: false }).limit(300),
   ])
 
   type SaleRow = {
@@ -80,7 +83,10 @@ export default async function FinanceiroPage({
   }
 
   const sales  = (salesRes.data  ?? []) as unknown as SaleRow[]
-  const orders = (ordersRes.data ?? []) as unknown as OrderRow[]
+  const orders = [...(deliveredRes.data ?? []), ...(openRes.data ?? [])] as unknown as OrderRow[]
+
+  // Entregue = data da entrega; em aberto/cancelada = data da abertura
+  const osDate = (o: OrderRow) => new Date(o.status === 'delivered' ? (o.delivered_at ?? o.received_at) : o.received_at)
 
   // Fallback de custo: itens de venda sem cost_snapshot usam cost_cents atual
   // do produto (estimativa — vendas antigas, antes do snapshot existir).
@@ -161,10 +167,10 @@ export default async function FinanceiroPage({
       id:           `os-${o.id}`,
       rawId:        o.id,
       source:       'checksmart' as const,
-      // Data da OS = received_at (mesma regra do CheckSmart, Relatórios, Canais
-      // e do modal "Editar OS" daqui). delivered_at não move a OS de dia.
-      date:         new Date(o.received_at),
-      dateStr:      new Date(o.received_at).toLocaleString('pt-BR', {
+      // Faturamento e lucro contam no dia da ENTREGA (regra de 16/12/2026, igual a
+      // Comissões e Desempenho). O modal "Editar OS" edita essa mesma data.
+      date:         osDate(o),
+      dateStr:      osDate(o).toLocaleString('pt-BR', {
         day: '2-digit', month: '2-digit', year: '2-digit',
         hour: '2-digit', minute: '2-digit', timeZone: 'America/Sao_Paulo',
       }),

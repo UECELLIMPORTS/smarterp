@@ -163,6 +163,18 @@ export default async function DashboardPage(props: { searchParams: Promise<Searc
     return q.neq('status', 'cancelled')   // 'all' = tudo menos canceladas
   }
 
+  /**
+   * Data da OS: entregue conta no dia da ENTREGA (delivered_at); em aberto, no
+   * dia da abertura (received_at).
+   */
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const applyOsRange = (q: any, from: Date, to: Date) => {
+    const a = from.toISOString(), b = to.toISOString()
+    if (osStatus === 'delivered') return q.gte('delivered_at', a).lte('delivered_at', b)
+    if (osStatus === 'pending')   return q.gte('received_at', a).lte('received_at', b)
+    return q.or(`and(status.eq.delivered,delivered_at.gte.${a},delivered_at.lte.${b}),and(status.neq.delivered,received_at.gte.${a},received_at.lte.${b})`)
+  }
+
   const { start, end }       = getPeriodRange(period, fromDate, toDate)
   const { start: mStart, end: mEnd } = getMonthRange()
 
@@ -198,12 +210,10 @@ export default async function DashboardPage(props: { searchParams: Promise<Searc
 
     // 2. Service orders no período (CheckSmart) — filtra por osStatus
     showCS
-      ? applyOsFilter(supabase
+      ? applyOsRange(applyOsFilter(supabase
           .from('service_orders')
           .select('total_price_cents', { count: 'exact' })
-          .eq('tenant_id', tenantId)
-          .gte('received_at', start.toISOString())
-          .lte('received_at', end.toISOString()))
+          .eq('tenant_id', tenantId)), start, end)
       : EMPTY,
 
     // 3. Sales no mês (ERP) — exclui canceladas
@@ -219,12 +229,10 @@ export default async function DashboardPage(props: { searchParams: Promise<Searc
 
     // 4. Service orders no mês (CheckSmart) — filtra por osStatus
     showCS
-      ? applyOsFilter(supabase
+      ? applyOsRange(applyOsFilter(supabase
           .from('service_orders')
           .select('total_price_cents')
-          .eq('tenant_id', tenantId)
-          .gte('received_at', mStart.toISOString())
-          .lte('received_at', mEnd.toISOString()))
+          .eq('tenant_id', tenantId)), mStart, mEnd)
       : EMPTY,
 
     // 5. Últimas sales (atividade) — exclui canceladas
@@ -242,9 +250,9 @@ export default async function DashboardPage(props: { searchParams: Promise<Searc
     showCS
       ? applyOsFilter(supabase
           .from('service_orders')
-          .select('id, total_price_cents, status, received_at, customers ( full_name )')
+          .select('id, total_price_cents, status, received_at, delivered_at, customers ( full_name )')
           .eq('tenant_id', tenantId))
-          .order('received_at', { ascending: false })
+          .order(osStatus === 'delivered' ? 'delivered_at' : 'received_at', { ascending: false })
           .limit(10)
       : EMPTY,
 
@@ -282,8 +290,8 @@ export default async function DashboardPage(props: { searchParams: Promise<Searc
           .from('service_orders')
           .select('customer_id, total_price_cents, service_price_cents, parts_sale_cents, discount_cents, sale_channel, customers(origin)')
           .eq('tenant_id', tenantId)
-          .gte('received_at', start.toISOString())
-          .lte('received_at', end.toISOString())
+          .gte('delivered_at', start.toISOString())
+          .lte('delivered_at', end.toISOString())
           .in('status', ['delivered', 'Entregue'])
           .limit(2000)
       : EMPTY,
@@ -428,9 +436,12 @@ export default async function DashboardPage(props: { searchParams: Promise<Searc
   }[]
 
   const recentOrders = (recentOrdersRes.data ?? []) as unknown as {
-    id: string; total_price_cents: number; status: string; received_at: string
+    id: string; total_price_cents: number; status: string; received_at: string; delivered_at: string | null
     customers: { full_name: string } | null
   }[]
+
+  const osDate = (o: { status: string; received_at: string; delivered_at: string | null }) =>
+    o.status === 'delivered' ? (o.delivered_at ?? o.received_at) : o.received_at
 
   const activityItems: ActivityItem[] = [
     ...recentSales.map(s => ({
@@ -446,10 +457,10 @@ export default async function DashboardPage(props: { searchParams: Promise<Searc
       id:     `os-${o.id}`,
       desc:   `OS — ${o.customers?.full_name ?? 'Sem cliente'}`,
       value:  BRL(o.total_price_cents ?? 0),
-      time:   new Date(o.received_at).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Sao_Paulo' }),
+      time:   new Date(osDate(o)).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Sao_Paulo' }),
       color:  '#22C55E',
       source: 'CheckSmart' as const,
-      date:   new Date(o.received_at),
+      date:   new Date(osDate(o)),
     })),
   ]
     .sort((a, b) => b.date.getTime() - a.date.getTime())

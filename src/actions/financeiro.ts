@@ -227,6 +227,7 @@ export async function updateServiceOrderPayment(orderId: string, paymentMethod: 
 export type EditServiceOrderInput = {
   customer_id?:         string | null
   received_at?:         string         // ISO string da data de recebimento
+  delivered_at?:        string         // ISO string da data de entrega (só OS entregue)
   service_price_cents?: number
   discount_cents?:      number
   payment_method?:      string | null
@@ -255,6 +256,7 @@ export async function updateServiceOrder(orderId: string, input: EditServiceOrde
     patch.customer_id = input.customer_id
   }
   if (input.received_at          !== undefined) patch.received_at          = input.received_at
+  if (input.delivered_at !== undefined && order.status === 'delivered') patch.delivered_at = input.delivered_at
   if (input.service_price_cents  !== undefined) patch.service_price_cents  = Math.max(0, Math.round(input.service_price_cents))
   if (input.discount_cents       !== undefined) patch.discount_cents       = Math.max(0, Math.round(input.discount_cents))
   if (input.payment_method       !== undefined) patch.payment_method       = input.payment_method

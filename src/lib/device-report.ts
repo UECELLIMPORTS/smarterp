@@ -6,10 +6,11 @@
 //
 // Regras:
 // - Plataforma pela marca/modelo da OS: Apple/iPhone/iPad = iOS; resto = Android.
-// - OS de venda = não cancelada, não retorno, valor > 0.
+// - OS de venda = entregue, não retorno, valor > 0; conta no dia da ENTREGA
+//   (delivered_at), regra de 16/12/2026.
 // - Origem: "anúncio" = cliente com origin 'instagram_pago'; "recorrente" = cliente
 //   que já tinha OS antes desta; o resto = "orgânico" (indicação, porta, etc.).
-// - Cliente novo do anúncio = 1ª OS do cliente cai no período e origin = 'instagram_pago'.
+// - Cliente novo do anúncio = 1ª OS do cliente entregue no período e origin = 'instagram_pago'.
 // - CAC por plataforma = gasto lançado daquela plataforma ÷ clientes novos do anúncio
 //   daquela plataforma. Gasto sem plataforma (ou coluna ainda não criada) conta como iOS,
 //   porque até 20/11/2026 as campanhas eram quase todas "somente iOS".
@@ -79,12 +80,12 @@ export async function loadDeviceReport(
   sb: any, tenantId: string, start: Date, end: Date,
 ): Promise<DeviceReport> {
   const osRes = await fetchAll(() => sb.from('service_orders')
-    .select('id, customer_id, brand_name, model_name, received_at, total_price_cents, profit_cents, is_return, status')
+    .select('id, customer_id, brand_name, model_name, received_at, total_price_cents, profit_cents, is_return, status, delivered_at')
     .eq('tenant_id', tenantId)
-    .gte('received_at', start.toISOString())
-    .lte('received_at', end.toISOString())
-    .neq('status', 'cancelled')
-    .order('received_at'))
+    .gte('delivered_at', start.toISOString())
+    .lte('delivered_at', end.toISOString())
+    .eq('status', 'delivered')
+    .order('delivered_at'))
   const os = osRes.rows.filter(o => !o.is_return && (o.total_price_cents ?? 0) > 0)
 
   // Clientes: origem + OS anteriores (para saber se é recorrente)
@@ -144,7 +145,7 @@ export async function loadDeviceReport(
     if (src === 'pago' && cid && !seenNew.has(cid)) { seenNew.add(cid); a.paidNew++ }
     const model = (o.model_name ?? '').trim() || '(sem modelo)'
     a.models.set(model, (a.models.get(model) ?? 0) + 1)
-    const mk = ymdBR(o.received_at).slice(0, 7)
+    const mk = ymdBR(o.delivered_at).slice(0, 7)
     const m = months.get(mk) ?? { ios: empty(), android: empty() }
     add(m[p], cents, profit)
     months.set(mk, m)

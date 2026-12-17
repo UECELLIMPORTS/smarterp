@@ -321,7 +321,10 @@ export function FinanceiroClient({ initialRows, stores = [], activeStoreId = nul
       try {
         await updateServiceOrder(row.rawId, {
           customer_id:         eosCustomerId,
-          received_at:         dateObj.toISOString(),
+          // Entregue: a data da linha é a da entrega; em aberto, a da abertura
+          ...(row.osStatus === 'delivered'
+            ? { delivered_at: dateObj.toISOString() }
+            : { received_at:  dateObj.toISOString() }),
           service_price_cents: eosServicePrice ? parseCents(eosServicePrice) : undefined,
           discount_cents:      parseCents(eosDiscount),
           payment_method:      eosPayMethod || null,
@@ -2847,7 +2850,7 @@ export function FinanceiroClient({ initialRows, stores = [], activeStoreId = nul
               {/* Data + Pagamento */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="mb-1 block text-xs font-medium text-muted">Data / Hora</label>
+                  <label className="mb-1 block text-xs font-medium text-muted">{eosRow.osStatus === 'delivered' ? 'Data / Hora da entrega' : 'Data / Hora da abertura'}</label>
                   <input type="datetime-local" value={eosDate} onChange={e => setEosDate(e.target.value)}
                     className={INP} style={{ ...INP_S, colorScheme: 'dark' }} />
                 </div>

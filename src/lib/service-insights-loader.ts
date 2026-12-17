@@ -1,5 +1,5 @@
 /**
- * Busca as OS do período (exceto canceladas) com bairro do cliente e peças,
+ * Busca as OS entregues no período (pela data de entrega) com bairro do cliente e peças,
  * no formato que buildServiceInsights espera. Server-only.
  */
 import { buildServiceInsights, type InsightOrder, type ServiceInsights } from './service-insights'
@@ -31,10 +31,10 @@ export async function loadServiceInsights(
     let q = sb.from('service_orders')
       .select('id, brand_name, model_name, reported_issue, diagnosis, repair_description, customers(address_district)')
       .eq('tenant_id', tenantId)
-      .neq('status', 'cancelled')
-      .gte('received_at', startISO)
-    if (endISO) q = q.lte('received_at', endISO)
-    const { data, error } = await q.order('received_at', { ascending: true }).range(from, from + PAGE - 1)
+      .eq('status', 'delivered')
+      .gte('delivered_at', startISO)
+    if (endISO) q = q.lte('delivered_at', endISO)
+    const { data, error } = await q.order('delivered_at', { ascending: true }).range(from, from + PAGE - 1)
     if (error) throw new Error(error.message)
     const page = (data ?? []) as Row[]
     rows.push(...page)

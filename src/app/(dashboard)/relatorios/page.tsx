@@ -193,7 +193,7 @@ export default async function RelatoriosPage({
   }
 
   const cols = 'customer_id, total_cents, sale_channel, customer_origin, created_at, meta_campaign_id, meta_campaign_name, sale_items(quantity, unit_price_cents, product_id, cost_snapshot_cents), customers(id, full_name, origin, whatsapp, phone, first_purchase_at)'
-  const osCols = 'customer_id, total_price_cents, service_price_cents, parts_sale_cents, parts_cost_cents, discount_cents, sale_channel, received_at, meta_campaign_id, meta_campaign_name, customers(id, full_name, origin, whatsapp, phone, first_purchase_at)'
+  const osCols = 'customer_id, total_price_cents, service_price_cents, parts_sale_cents, parts_cost_cents, discount_cents, sale_channel, received_at, delivered_at, meta_campaign_id, meta_campaign_name, customers(id, full_name, origin, whatsapp, phone, first_purchase_at)'
 
   // Sales: aplica filtro de loja se houver
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -218,8 +218,8 @@ export default async function RelatoriosPage({
       : sb.from('service_orders')
           .select(osCols)
           .eq('tenant_id', tenantId)
-          .gte('received_at', start.toISOString())
-          .lte('received_at', end.toISOString())
+          .gte('delivered_at', start.toISOString())   // OS conta no dia da entrega
+          .lte('delivered_at', end.toISOString())
           .in('status', ['delivered', 'Entregue'])
           .limit(2000),
   ])
@@ -244,6 +244,7 @@ export default async function RelatoriosPage({
     discount_cents: number | null
     sale_channel: string | null
     received_at: string
+    delivered_at: string
     meta_campaign_id: string | null
     meta_campaign_name: string | null
     customers: { id: string; full_name: string; origin: string | null; whatsapp: string | null; phone: string | null; first_purchase_at: string | null } | null
@@ -280,6 +281,7 @@ export default async function RelatoriosPage({
   // Novo = customers.first_purchase_at >= início do período (sem cliente = recorrente)
   const isNewCustomer = (first: string | null | undefined, txDate: string, hasCustomer: boolean) =>
     hasCustomer && new Date(first ?? txDate) >= start
+  const brDay = (iso: string) => new Date(new Date(iso).getTime() - 3 * 3600_000).toISOString().slice(0, 10)
   const txs: Tx[] = [
     ...salesData.map(s => {
       const items = s.sale_items ?? []
@@ -315,7 +317,9 @@ export default async function RelatoriosPage({
         phone:     o.customers?.phone ?? null,
         totalCents: total,
         profitCents: total - partsCost,
-        isNew: isNewCustomer(o.customers?.first_purchase_at, o.received_at, !!o.customers),
+        // OS aberta antes do período e entregue nele: se foi a 1ª compra, é cliente novo
+        isNew: isNewCustomer(o.customers?.first_purchase_at, o.received_at, !!o.customers)
+          || (!!o.customers?.first_purchase_at && brDay(o.customers.first_purchase_at) >= brDay(o.received_at)),
       }
     }),
   ]
@@ -456,7 +460,7 @@ export default async function RelatoriosPage({
       const isPaid    = !!(o.meta_campaign_id) ||
         origin === 'instagram_pago' ||
         origin === 'facebook'
-      const d = new Date(o.received_at)
+      const d = new Date(o.delivered_at)
       return {
         month:          `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`,
         totalCents:     total,

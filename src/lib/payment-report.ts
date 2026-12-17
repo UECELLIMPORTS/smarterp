@@ -5,6 +5,9 @@
 //
 // ARQUIVO IDÊNTICO em ~/checksmart e ~/smarterp (src/lib/payment-report.ts).
 // Ao mudar um, copie para o outro.
+//
+// OS conta no dia da ENTREGA (delivered_at) e só se estiver entregue — regra de
+// 16/12/2026, igual a Financeiro, Comissões e Desempenho.
 
 import { type CardFees, cardFee } from './card-fees'
 
@@ -141,10 +144,10 @@ export async function loadPaymentReport(
       ? fetchAll(() => sb.from('service_orders')
           .select('*')   // '*' para não quebrar antes da migration 039 (payment_details)
           .eq('tenant_id', tenantId)
-          .gte('received_at', start.toISOString())
-          .lte('received_at', end.toISOString())
-          .neq('status', 'cancelled')
-          .order('received_at'))
+          .gte('delivered_at', start.toISOString())
+          .lte('delivered_at', end.toISOString())
+          .eq('status', 'delivered')
+          .order('delivered_at'))
       : Promise.resolve({ rows: [], ok: true }),
     wantSales
       ? fetchAll(() => sb.from('sales')
@@ -170,13 +173,13 @@ export async function loadPaymentReport(
         .filter(([, v]) => v > 0)
       if (parts.length) {
         for (const [k, v] of parts) {
-          entries.push({ src: 'os', key: k === 'card' ? cardKey : saleKey(k), cents: v, at: o.received_at,
+          entries.push({ src: 'os', key: k === 'card' ? cardKey : saleKey(k), cents: v, at: o.delivered_at,
             installments: k === 'card' && cardKey === 'credit' && typeof d.installments === 'number' ? d.installments : null })
         }
         continue
       }
     }
-    entries.push({ src: 'os', key: o.payment_method === 'mixed' ? 'mixed' : osKey(o.payment_method), cents, at: o.received_at, installments: o.payment_installments ?? null })
+    entries.push({ src: 'os', key: o.payment_method === 'mixed' ? 'mixed' : osKey(o.payment_method), cents, at: o.delivered_at, installments: o.payment_installments ?? null })
   }
 
   // PDV: payment_details = { card_type: 'credit'|'debit', installments } no cartão;
