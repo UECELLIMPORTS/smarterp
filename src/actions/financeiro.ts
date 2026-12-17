@@ -652,6 +652,7 @@ export async function createManualSale(input: ManualSaleInput): Promise<void> {
       email:       cust?.email    ?? null,
       phone:       cust?.whatsapp ?? null,
       saleId:      sale.id,
+      customerId:  input.customerId ?? null,
       occurredAt:  saleDate,
       datasetId:   capiCreds?.capi_dataset_id ?? process.env.META_DATASET_ID ?? null,
       token:       capiCreds?.capi_token      ?? process.env.META_CONVERSIONS_TOKEN ?? null,

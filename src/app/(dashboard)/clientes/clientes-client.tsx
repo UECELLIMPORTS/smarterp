@@ -3,6 +3,7 @@
 import { useState, useCallback, useRef, useEffect } from 'react'
 import { useRouter } from 'next/navigation'
 import { Search, Plus, X, Loader2, Phone, Mail, FileText, User, Pencil, Calendar, ChevronLeft, ChevronRight, Upload, Download } from 'lucide-react'
+import { getMarketingPreference, setMarketingPreference, type MarketingPreference } from '@/actions/marketing-preference'
 import { toast } from 'sonner'
 import { createCustomer, updateCustomer } from '@/actions/pos'
 import { importCustomersFromBling } from '@/actions/clientes'
@@ -182,6 +183,18 @@ function CustomerModal({
   onSaved: (updated: CustomerRow, isEdit: boolean) => void
 }) {
   const [form, setForm]            = useState<FormState>(initial)
+  // Ofertas e anúncios (LGPD): salvo à parte do cadastro
+  const [marketing, setMarketing]           = useState<MarketingPreference>('unset')
+  const [marketingSaved, setMarketingSaved] = useState<MarketingPreference>('unset')
+  useEffect(() => {
+    if (mode !== 'edit' || !editId) return
+    let alive = true
+    getMarketingPreference(editId)
+      .then(r => { if (alive) { setMarketing(r.value); setMarketingSaved(r.value) } })
+      .catch(() => {})
+    return () => { alive = false }
+  }, [mode, editId])
+
   const [saving, setSaving]        = useState(false)
   const [fetchingCep, setFetching] = useState(false)
 
@@ -218,6 +231,11 @@ function CustomerModal({
         return
       }
       const customer = result.customer
+
+      if (marketing !== 'unset' && marketing !== marketingSaved) {
+        const pref = await setMarketingPreference(customer.id, marketing)
+        if (!pref.ok) toast.error('Cadastro salvo, mas a preferência de ofertas não foi gravada.')
+      }
 
       const creditCents = Math.round(parseFloat(form.creditLimitStr.replace(',', '.') || '0') * 100) || 0
       const resolvedCreatedAt = mode === 'edit' && form.clienteSince
@@ -325,6 +343,17 @@ function CustomerModal({
           <input type="email" value={form.email} onChange={e => set({ email: e.target.value })} placeholder="E-mail" className={inputCls} style={inputStyle} />
           <input type="email" value={form.nfeEmail} onChange={e => set({ nfeEmail: e.target.value })} placeholder="E-mail para envio de NF-e" className={inputCls} style={inputStyle} />
           <input value={form.website} onChange={e => set({ website: e.target.value })} placeholder="Web Site" className={inputCls} style={inputStyle} />
+          <div className="flex flex-col gap-1">
+            <label htmlFor="marketingPref" className="text-[10px] font-medium uppercase tracking-wider" style={{ color: '#94A3B8' }}>Ofertas e anúncios (LGPD)</label>
+            <select id="marketingPref" value={marketing} onChange={e => setMarketing(e.target.value as MarketingPreference)} className={inputCls} style={{ ...inputStyle, appearance: 'none' }}>
+              <option value="unset" disabled={marketingSaved !== 'unset'}>Ainda não perguntado</option>
+              <option value="in">Autorizou receber</option>
+              <option value="out">Não quer receber</option>
+            </select>
+            <p className="text-[10px]" style={{ color: '#94A3B8' }}>
+              Marque “Autorizou” só se o cliente disser que sim. “Não quer” bloqueia aniversário e reativação; avisos do serviço continuam.
+            </p>
+          </div>
         </section>
 
         {/* ── Endereço ── */}

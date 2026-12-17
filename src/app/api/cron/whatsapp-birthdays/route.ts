@@ -21,6 +21,7 @@ import { NextResponse } from 'next/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { scheduleWhatsAppMessage } from '@/lib/whatsapp-scheduler'
 import { sendEmail } from '@/lib/email'
+import { hasMarketingOptOut } from '@/lib/marketing-consent'
 import { loadSubscriptionsByTenantId, canUseAutomation } from '@/lib/subscription'
 
 export const dynamic = 'force-dynamic'
@@ -49,6 +50,7 @@ function emailHtml(body: string, subject: string): string {
     <div style="font-family:-apple-system,Helvetica Neue,Arial,sans-serif;max-width:520px;margin:0 auto;padding:24px;color:#1f2937">
       <h2 style="color:#1e3a8a;margin:0 0 16px">${subject}</h2>
       <div style="line-height:1.6;color:#1f2937">${bodyToHtml(body)}</div>
+      <p style="margin:24px 0 0;font-size:12px;color:#6b7280">Não quer receber ofertas? Peça para sair pelo WhatsApp da loja.</p>
     </div>
   `
 }
@@ -169,6 +171,9 @@ export async function GET(request: Request) {
           .limit(1)
           .maybeSingle()
         if (prev) { result.skipped++; return }
+
+        // LGPD: quem pediu pra sair não recebe WhatsApp nem e-mail promocional
+        if (await hasMarketingOptOut(sb, c.id)) { result.skipped++; return }
 
         const vars = {
           nome:            c.full_name.split(' ')[0],

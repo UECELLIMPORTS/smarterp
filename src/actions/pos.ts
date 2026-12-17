@@ -577,6 +577,7 @@ export async function createSale(input: CreateSaleInput): Promise<{ id: string }
       email:       cust?.email    ?? null,
       phone:       cust?.whatsapp ?? null,
       saleId:      sale.id,
+      customerId:  input.customerId ?? null,
       occurredAt:  new Date(),
       datasetId:   capiCreds?.capi_dataset_id ?? process.env.META_DATASET_ID ?? null,
       token:       capiCreds?.capi_token      ?? process.env.META_CONVERSIONS_TOKEN ?? null,

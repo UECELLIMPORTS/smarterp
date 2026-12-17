@@ -13,6 +13,7 @@
 
 import { createAdminClient } from '@/lib/supabase/admin'
 import { normalizePhone } from '@/lib/evolution'
+import { hasMarketingOptOut, isPromoType, WHATSAPP_OPT_OUT_LINE } from '@/lib/marketing-consent'
 
 export type WhatsAppMessageType =
   | 'post_sale'
@@ -62,6 +63,12 @@ export async function scheduleWhatsAppMessage(params: ScheduleParams): Promise<{
   if (!template) return { ok: true, skipped: `template ${params.type} não encontrado` }
   if (!template.enabled) return { ok: true, skipped: `template ${params.type} desabilitado` }
 
+  // 2b. Promoção não vai pra quem pediu pra sair (LGPD)
+  const promo = isPromoType(params.type)
+  if (promo && params.customerId && await hasMarketingOptOut(sb, params.customerId)) {
+    return { ok: true, skipped: 'cliente não quer receber ofertas' }
+  }
+
   // 3. Pega telefone do destinatário
   let phone: string | null = null
   let customerName = 'cliente'
@@ -98,6 +105,8 @@ export async function scheduleWhatsAppMessage(params: ScheduleParams): Promise<{
     if (val == null) continue
     body = body.replaceAll(`{${key}}`, String(val))
   }
+
+  if (promo) body = `${body}\n\n${WHATSAPP_OPT_OUT_LINE}`
 
   // 5. Calcula scheduled_for
   const delayMs = (template.delay_minutes as number) * 60 * 1000

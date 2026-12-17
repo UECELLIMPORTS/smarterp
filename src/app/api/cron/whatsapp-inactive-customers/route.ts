@@ -11,6 +11,7 @@
 import { NextResponse } from 'next/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { scheduleWhatsAppMessage } from '@/lib/whatsapp-scheduler'
+import { hasMarketingOptOut } from '@/lib/marketing-consent'
 import { loadSubscriptionsByTenantId, canUseAutomation } from '@/lib/subscription'
 
 export const dynamic = 'force-dynamic'
@@ -137,6 +138,7 @@ export async function GET(request: Request) {
       const validUntilFmt = validUntil.toLocaleDateString('pt-BR')
 
       for (const c of inactiveCustomers) {
+        if (await hasMarketingOptOut(sb, c.id)) { totalSkipped++; continue }
         const lastSaleDate = lastSaleMap.get(c.id)!   // garantido pelo filter
         const daysSince = Math.floor((Date.now() - new Date(lastSaleDate).getTime()) / 86400000)
 

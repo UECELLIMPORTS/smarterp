@@ -21,6 +21,8 @@
  *   - fetchMetaAdsCampaigns()
  */
 
+import { hasMarketingOptOut } from '@/lib/marketing-consent'
+import { createAdminClient } from '@/lib/supabase/admin'
 import { createHash } from 'crypto'
 import { requireAuth } from '@/lib/supabase/server'
 import { getTenantId } from '@/lib/tenant'
@@ -1216,6 +1218,7 @@ type PurchaseEventInput = {
   email:        string | null
   phone:        string | null
   saleId:       string
+  customerId?:  string | null  // quem recusou anúncios não é enviado (LGPD)
   occurredAt:   Date
   datasetId?:   string | null  // pré-resolvido em pos.ts (evita requireAuth no after())
   token?:       string | null
@@ -1234,6 +1237,8 @@ function normalizePhone(raw: string): string {
 }
 
 export async function sendPurchaseConversion(input: PurchaseEventInput): Promise<void> {
+  if (input.customerId && await hasMarketingOptOut(createAdminClient(), input.customerId)) return
+
   // Usa credenciais pré-resolvidas (passadas por pos.ts no after()) ou busca do banco
   let datasetId: string | null = input.datasetId ?? null
   let token: string | null     = input.token     ?? null
